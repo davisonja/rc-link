@@ -50,6 +50,7 @@ control. The packets are defined in [`common/rclink_radio.h`](common/rclink_radi
 | `core/` | Drive logic (arming, failsafe, throttle shaping) in plain C with no hardware dependencies. |
 | `esp32/` | ESP32-specific pieces shared between sketches (ESC PWM output, display setup). |
 | `bench/esc-pwm-test/` | Bench tool for characterising an ESC: outputs chosen pulse widths. |
+| `bench/pic-wifi-programmer/` | Bench tool: an ESP8266 that programs a PIC16(L)F1826/27 over Wi-Fi and bridges its serial port. See its README. |
 | `test/` | Host tests for `core/`, the mapping and the pad logic. No boards needed. |
 | `tools/` | Over-the-air update scripts for `handset-input` and the vehicle. |
 | `docs/` | Notes carried over from earlier work. |
