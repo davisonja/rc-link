@@ -1,0 +1,14 @@
+# Build output and fetched dependencies
+.build/
+
+# Local radio keys, board addresses and Wi-Fi credentials, and the header
+# build.sh generates from them
+local.env
+common/rclink_local.h
+
+# Kept locally, not published
+CLAUDE.md
+Claude.md
+.claude/
+
+.DS_Store

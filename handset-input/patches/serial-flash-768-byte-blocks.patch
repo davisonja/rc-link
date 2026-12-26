@@ -1,0 +1,15 @@
+diff --git a/program/program.go b/program/program.go
+index 50e6d03..e6f378f 100644
+--- a/program/program.go
++++ b/program/program.go
+@@ -109,6 +109,10 @@ func Program(rw io.ReadWriter, img *Image, progress chan<- ProgressReport) error
+ 	}
+ 
+ 	reportProgress(progress, "Writing", 0, len(data))
++	// Keep block + header under 1024 bytes so the nc relay does not split it.
++	if ic.MaxDataLen > 768 {
++		ic.MaxDataLen = 768
++	}
+ 	for start := uint32(0); start < uint32(len(data)); start += ic.MaxDataLen {
+ 		end := start + ic.MaxDataLen
+ 		if end > uint32(len(data)) {
