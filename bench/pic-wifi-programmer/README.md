@@ -46,9 +46,11 @@ the 18-pin DIP.
 - Put a 100 nF capacitor across the PIC's supply pins.
 - The Witty board has no 3.3 V header pin. Its regulator's output is on the
   regulator's tab and on the ESP-12F module's VCC pad.
-- GPIO15 and GPIO13 also drive the board's red and blue LEDs, which flicker
-  with serial traffic. GPIO12 (green) lights while the PIC is being read or
-  written.
+- GPIO15 and GPIO13 also drive the board's red and blue LEDs. A serial line
+  rests high, so red is lit steadily once the programmer has joined Wi-Fi and
+  blinks off as data is sent to the PIC; blue does the same for the PIC's
+  output when a PIC is connected. GPIO12 (green) lights while the PIC is
+  being read or written.
 
 ## Building and first flash
 
