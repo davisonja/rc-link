@@ -7,6 +7,15 @@ between them with telemetry coming back.
 It runs today on a Raspberry Pi Pico W and two ESP32 boards. The first vehicle
 is a 1:6 monster truck with a brushed ESC.
 
+## Development note/warning/disclaimer
+
+This is a Proof-of-Concept build with Claude Code; while the code that
+makes it to `main` has been tested to work with the real hardware involved, it hasn't
+necessarily been reviewed (by automated tools or a human), nor has it necessarily been
+tested in the real world - we know the vehicle controller drops the ESC to idle when it
+loses signal because we pulled the power from the gamepad/handset, not how it actually
+behaves at the edge of transmission range, or when it encounters radio interference.
+
 ## How it fits together
 
 ```
