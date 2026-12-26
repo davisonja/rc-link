@@ -44,8 +44,10 @@ the 18-pin DIP.
   the time they are inputs, and RB6 and RB7 belong to the PIC's program. The
   series resistors protect both sides if that program drives them.
 - Put a 100 nF capacitor across the PIC's supply pins.
-- The Witty board has no 3.3 V header pin. Its regulator's output is on the
-  regulator's tab and on the ESP-12F module's VCC pad.
+- The Witty board has no 3.3 V header pin: its VCC pin is the 5 V input
+  (measured 4.95 V on USB). Take 3.3 V from the tab of its AMS1117 regulator,
+  or from the ESP-12F module's VCC pad. Do not power the PIC from the VCC
+  pin: its outputs would then drive 5 V into the ESP8266.
 - GPIO15 and GPIO13 also drive the board's red and blue LEDs. A serial line
   rests high, so red is lit steadily once the programmer has joined Wi-Fi and
   blinks off as data is sent to the PIC; blue does the same for the PIC's
