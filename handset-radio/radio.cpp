@@ -10,8 +10,10 @@
 #include <freertos/FreeRTOS.h>
 
 #include "rclink_local.h"
+#include "radio_internal.h"
 #include "rclink_map.h"
 #include "spi_link.h"
+#include "sweep.h"
 
 namespace {
 
@@ -55,9 +57,25 @@ RttStats appliedAgeStats = {};
 int32_t rssiSum = 0;
 uint32_t rssiCount = 0;
 int8_t reportedRssi = RCLINK_RSSI_UNKNOWN;
-// MAINTENANCE packets still to send. Repeated for a second in case some are
-// lost; the vehicle acts on the first.
+// "Enter update mode" packets still to send. Repeated for a second in case
+// some are lost; the vehicle acts on the first.
 volatile uint32_t maintenancePending = 0;
+uint8_t currentChannel = RCLINK_ESPNOW_CHANNEL;
+uint32_t telemetryReceived = 0;
+// Send times of packets the radio has not yet reported on. It reports in the
+// order they were handed over, so the oldest entry belongs to the next report.
+constexpr size_t SEND_TIMES = 16;
+uint32_t sendTimes[SEND_TIMES];
+size_t sendTimesHead = 0;
+size_t sendTimesCount = 0;
+// Measuring window for the channel logic; see radioStartWindow().
+uint64_t windowAckSumUs = 0;
+uint32_t windowAckCount = 0;
+uint32_t windowAckMaxUs = 0;
+int32_t windowRssiSum = 0;
+uint32_t windowRssiCount = 0;
+rclink_survey_packet_t latestSurvey = {};
+bool surveyWaiting = false;
 
 uint16_t elapsedAsU16(uint32_t now, uint32_t then) {
   const uint32_t elapsed = now - then;
@@ -127,15 +145,22 @@ void onPromiscuous(void* buffer, wifi_promiscuous_pkt_type_t type) {
   portENTER_CRITICAL(&mux);
   rssiSum += frame->rx_ctrl.rssi;
   ++rssiCount;
+  windowRssiSum += frame->rx_ctrl.rssi;
+  ++windowRssiCount;
   portEXIT_CRITICAL(&mux);
 }
 
 void onReceive(const uint8_t* source, const uint8_t* data, int length) {
-  if (length <= 0 || memcmp(source, VEHICLE_ADDRESS, 6) != 0 ||
-      rclink_packet_type(data, static_cast<size_t>(length)) !=
-          RCLINK_PKT_TELEMETRY) {
+  if (length <= 0 || memcmp(source, VEHICLE_ADDRESS, 6) != 0) return;
+  const uint8_t type = rclink_packet_type(data, static_cast<size_t>(length));
+  if (type == RCLINK_PKT_SURVEY) {
+    portENTER_CRITICAL(&mux);
+    memcpy(&latestSurvey, data, sizeof(latestSurvey));
+    surveyWaiting = true;
+    portEXIT_CRITICAL(&mux);
     return;
   }
+  if (type != RCLINK_PKT_TELEMETRY) return;
   rclink_telemetry_packet_t packet;
   memcpy(&packet, data, sizeof(packet));
   const uint32_t now = millis();
@@ -157,13 +182,28 @@ void onReceive(const uint8_t* source, const uint8_t* data, int length) {
   latestTelemetry = packet;
   haveTelemetry = true;
   lastTelemetryAt = now;
+  ++telemetryReceived;
   portEXIT_CRITICAL(&mux);
 }
 
 void onSent(const uint8_t*, esp_now_send_status_t status) {
+  const uint32_t now = micros();
   portENTER_CRITICAL(&mux);
+  bool timed = false;
+  uint32_t took = 0;
+  if (sendTimesCount > 0) {
+    took = now - sendTimes[sendTimesHead];
+    sendTimesHead = (sendTimesHead + 1) % SEND_TIMES;
+    --sendTimesCount;
+    timed = true;
+  }
   if (status == ESP_NOW_SEND_SUCCESS) {
     ++txDelivered;
+    if (timed) {
+      windowAckSumUs += took;
+      ++windowAckCount;
+      if (took > windowAckMaxUs) windowAckMaxUs = took;
+    }
   } else {
     ++txFailures;
   }
@@ -174,12 +214,17 @@ void onSent(const uint8_t*, esp_now_send_status_t status) {
 // on the air, so it is reused rather than showing up as a radio gap.
 template <typename Packet>
 void send(const Packet& packet, uint32_t* sequence) {
+  const uint32_t sentAt = micros();
   const esp_err_t result = esp_now_send(
       VEHICLE_ADDRESS, reinterpret_cast<const uint8_t*>(&packet),
       sizeof(packet));
   portENTER_CRITICAL(&mux);
   if (result == ESP_OK) {
     ++*sequence;
+    if (sendTimesCount < SEND_TIMES) {
+      sendTimes[(sendTimesHead + sendTimesCount) % SEND_TIMES] = sentAt;
+      ++sendTimesCount;
+    }
   } else {
     ++txEnqueueErrors;
   }
@@ -206,17 +251,27 @@ uint8_t padType(const SpiInput& input) {
   return ds4 ? RCLINK_PAD_TYPE_DS4 : RCLINK_PAD_TYPE_XBOX;
 }
 
-void sendCommand(const SpiInput& input, const rclink_pad_state_t& pad) {
+// Returns true if the controls ask for no forward drive and no brake.
+bool sendCommand(const SpiInput& input, const rclink_pad_state_t& pad) {
   static uint32_t sequence = 0;
   rclink_command_packet_t packet = {};
   rclink_header_fill(&packet.header, RCLINK_PKT_COMMAND, sequence, millis());
+  bool atRest = true;
   // With no pad, or no input link, the channels stay zero and the flag stays
-  // clear: the vehicle treats that as "no command".
+  // clear: the vehicle treats that as "no command". The same while the
+  // channel is being changed or measured.
   if (input.connected) {
-    packet.header.flags |= RCLINK_COMMAND_INPUT_CONNECTED;
-    rclink_map_gamepad(&pad, packet.channel, &packet.switches);
+    rclink_command_packet_t mapped = {};
+    rclink_map_gamepad(&pad, mapped.channel, &mapped.switches);
+    atRest = mapped.channel[1] == 0 && mapped.channel[2] == 0;
+    if (channelDriving()) {
+      packet.header.flags |= RCLINK_COMMAND_INPUT_CONNECTED;
+      memcpy(packet.channel, mapped.channel, sizeof(packet.channel));
+      packet.switches = mapped.switches;
+    }
   }
   send(packet, &sequence);
+  return atRest;
 }
 
 void sendInput(const SpiInput& input, const rclink_pad_state_t& pad) {
@@ -260,12 +315,16 @@ void sendHandsetStats() {
   send(packet, &sequence);
 }
 
-void sendMaintenance() {
+void sendMaintenance(uint8_t action, uint8_t channel, uint8_t arg,
+                     uint8_t token) {
   static uint32_t sequence = 0;
   rclink_maintenance_packet_t packet = {};
   rclink_header_fill(&packet.header, RCLINK_PKT_MAINTENANCE, sequence,
                      millis());
-  packet.action = RCLINK_MAINTENANCE_ENTER_UPDATE;
+  packet.action = action;
+  packet.channel = channel;
+  packet.arg = arg;
+  packet.token = token;
   packet.confirm = RCLINK_MAINTENANCE_CONFIRM;
   send(packet, &sequence);
 }
@@ -280,14 +339,17 @@ void radioTask(void*) {
     rclink_pad_state_t pad = {};
     padFromSpi(input.control, &pad);
 
-    sendCommand(input, pad);
+    const bool atRest = sendCommand(input, pad);
     const uint32_t slot = tick++ % SLOW_PACKET_EVERY;
     if (slot == 0) sendInput(input, pad);
     if (slot == SLOW_PACKET_EVERY / 2) sendHandsetStats();
     if (maintenancePending > 0) {
       --maintenancePending;
-      sendMaintenance();
+      sendMaintenance(RCLINK_MAINTENANCE_ENTER_UPDATE, 0, 0, 0);
     }
+    channelTick(millis(), atRest,
+                input.connected &&
+                    (pad.misc_buttons & RCLINK_MISC_SYSTEM) != 0);
 
     portENTER_CRITICAL(&mux);
     ++windowCommands;
@@ -307,7 +369,8 @@ bool beginEspNow() {
   // Bluetooth is not used on this board, so the radio never has to share:
   // keep the receiver on for telemetry.
   esp_wifi_set_ps(WIFI_PS_NONE);
-  if (esp_wifi_set_channel(RCLINK_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK) {
+  currentChannel = channelBegin();
+  if (esp_wifi_set_channel(currentChannel, WIFI_SECOND_CHAN_NONE) != ESP_OK) {
     Serial.println("Could not select the ESP-NOW channel");
     return false;
   }
@@ -322,7 +385,7 @@ bool beginEspNow() {
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, VEHICLE_ADDRESS, sizeof(peer.peer_addr));
   memcpy(peer.lmk, LMK, sizeof(peer.lmk));
-  peer.channel = RCLINK_ESPNOW_CHANNEL;
+  peer.channel = 0;  // Whatever channel the radio is on.
   peer.ifidx = WIFI_IF_STA;
   peer.encrypt = true;
   if (esp_now_add_peer(&peer) != ESP_OK) {
@@ -339,7 +402,7 @@ bool beginEspNow() {
   esp_wifi_set_promiscuous_filter(&filter);
   esp_wifi_set_promiscuous_rx_cb(onPromiscuous);
   esp_wifi_set_promiscuous(true);
-  esp_wifi_set_channel(RCLINK_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+  esp_wifi_set_channel(currentChannel, WIFI_SECOND_CHAN_NONE);
 #endif
   return true;
 }
@@ -357,6 +420,53 @@ bool radioBegin() {
 }
 
 void radioRequestVehicleUpdate() { maintenancePending = 50; }
+
+void radioCounters(RadioCounters* counters) {
+  portENTER_CRITICAL(&mux);
+  counters->delivered = txDelivered;
+  counters->failed = txFailures;
+  counters->telemetryReceived = telemetryReceived;
+  counters->maintenanceAck = latestTelemetry.maintenance_ack;
+  counters->ackSumUs = windowAckSumUs;
+  counters->ackCount = windowAckCount;
+  counters->ackMaxUs = windowAckMaxUs;
+  counters->rssiSum = windowRssiSum;
+  counters->rssiCount = windowRssiCount;
+  portEXIT_CRITICAL(&mux);
+}
+
+void radioStartWindow() {
+  portENTER_CRITICAL(&mux);
+  windowAckSumUs = 0;
+  windowAckCount = 0;
+  windowAckMaxUs = 0;
+  windowRssiSum = 0;
+  windowRssiCount = 0;
+  portEXIT_CRITICAL(&mux);
+}
+
+void radioSetChannel(uint8_t channel) {
+  esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+  portENTER_CRITICAL(&mux);
+  currentChannel = channel;
+  portEXIT_CRITICAL(&mux);
+}
+
+uint8_t radioChannel() { return currentChannel; }
+
+void radioSendMaintenance(uint8_t action, uint8_t channel, uint8_t arg,
+                          uint8_t token) {
+  sendMaintenance(action, channel, arg, token);
+}
+
+bool radioTakeSurvey(rclink_survey_packet_t* survey) {
+  portENTER_CRITICAL(&mux);
+  const bool waiting = surveyWaiting;
+  if (waiting) *survey = latestSurvey;
+  surveyWaiting = false;
+  portEXIT_CRITICAL(&mux);
+  return waiting;
+}
 
 void radioView(RadioView* view) {
   portENTER_CRITICAL(&mux);

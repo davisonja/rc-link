@@ -19,7 +19,7 @@
 #include "rclink_pad.h"
 
 #define RCLINK_RADIO_MAGIC 0x314c4352u  // "RCL1" on the wire
-#define RCLINK_RADIO_VERSION 1u
+#define RCLINK_RADIO_VERSION 2u
 
 enum {
     RCLINK_PKT_COMMAND = 1,        // handset -> vehicle, every control tick
@@ -27,6 +27,7 @@ enum {
     RCLINK_PKT_HANDSET_STATS = 3,  // handset -> vehicle, a few per second
     RCLINK_PKT_TELEMETRY = 4,      // vehicle -> handset
     RCLINK_PKT_MAINTENANCE = 5,    // handset -> vehicle, on request only
+    RCLINK_PKT_SURVEY = 6,         // vehicle -> handset, reply to a request
 };
 
 // `sequence` counts per packet type. `sender_ms` is the sender's uptime.
@@ -117,7 +118,7 @@ typedef struct __attribute__((packed)) {
     uint16_t pack_millivolts;  // 0xffff = no sensor
     uint16_t esc_pulse_us;
     int8_t vehicle_rssi;       // handset as heard by the vehicle, dBm
-    uint8_t reserved;
+    uint8_t maintenance_ack;   // token of the last MAINTENANCE request accepted
     // The COMMAND that triggered this reply, and the one last applied.
     uint32_t received_sequence;
     uint32_t received_sender_ms;
@@ -135,12 +136,37 @@ typedef struct __attribute__((packed)) {
 } rclink_telemetry_packet_t;
 
 // --- MAINTENANCE --------------------------------------------------------------
-
+//
+// Requests that change how the vehicle is running. Each carries a token; the
+// vehicle echoes the token of the last request it accepted in TELEMETRY
+// (maintenance_ack), and ignores a repeat of the same token, so the handset
+// can send a request until it sees the echo.
+//
+// Channels. The vehicle only changes channel when told to. Both ends store
+// the last channel they agreed on and start there; a handset that cannot find
+// the vehicle at power-up looks for it on each channel in the list.
+//
+// A channel sweep compares the channels by using each in turn:
+//   SWEEP_BEGIN            vehicle holds neutral and starts measuring where it is
+//   SWEEP_HOP(channel)     both move; measuring starts at first contact there.
+//                          No contact within 2 s: the vehicle goes back to
+//                          the channel the sweep began on.
+//   SWEEP_HOP(begin chan.) back to where the sweep began
+//   SWEEP_RESULTS          vehicle replies with a SURVEY packet
+//   SET_CHANNEL / SWEEP_END
 enum {
     // Leave the radio link and wait for a firmware upload over Wi-Fi. Only
     // vehicles built with RCLINK_VEHICLE_OTA act on it, and only while the
     // ESC output is at neutral.
     RCLINK_MAINTENANCE_ENTER_UPDATE = 1,
+    RCLINK_MAINTENANCE_SWEEP_BEGIN = 2,    // arg = seconds per channel
+    RCLINK_MAINTENANCE_SWEEP_HOP = 3,      // channel
+    RCLINK_MAINTENANCE_SWEEP_RESULTS = 4,
+    RCLINK_MAINTENANCE_SWEEP_END = 5,
+    // Move to `channel` and keep it. The vehicle stores it once it hears the
+    // handset there; with no contact within 3 s it returns to the channel it
+    // was on.
+    RCLINK_MAINTENANCE_SET_CHANNEL = 6,
 };
 
 // Must be present for the action to be taken.
@@ -149,9 +175,35 @@ enum {
 typedef struct __attribute__((packed)) {
     rclink_header_t header;
     uint8_t action;
-    uint8_t reserved[3];
+    uint8_t channel;
+    uint8_t arg;
+    uint8_t token;  // never 0
     uint32_t confirm;
 } rclink_maintenance_packet_t;
+
+// --- SURVEY -------------------------------------------------------------------
+
+#define RCLINK_SURVEY_MAX_CHANNELS 4
+
+// What the vehicle saw on one channel during a sweep.
+typedef struct __attribute__((packed)) {
+    uint8_t channel;
+    uint8_t contact;           // 0 = never heard the handset there
+    int8_t rssi;               // mean, dBm
+    uint8_t reserved;
+    uint16_t received;         // COMMAND packets
+    uint16_t missing;          // sequence gaps
+    uint16_t max_interval_ms;  // longest wait between two COMMANDs
+    uint16_t telemetry_failed; // TELEMETRY sends not acknowledged
+} rclink_survey_entry_t;
+
+typedef struct __attribute__((packed)) {
+    rclink_header_t header;
+    uint8_t count;
+    uint8_t token;  // of the SWEEP_RESULTS request this answers
+    uint8_t reserved[2];
+    rclink_survey_entry_t entry[RCLINK_SURVEY_MAX_CHANNELS];
+} rclink_survey_packet_t;
 
 #if defined(__cplusplus)
 #define RCLINK_STATIC_ASSERT static_assert
@@ -167,6 +219,7 @@ RCLINK_STATIC_ASSERT(sizeof(rclink_telemetry_packet_t) == 76,
                      "TELEMETRY layout");
 RCLINK_STATIC_ASSERT(sizeof(rclink_maintenance_packet_t) == 24,
                      "MAINTENANCE layout");
+RCLINK_STATIC_ASSERT(sizeof(rclink_survey_packet_t) == 68, "SURVEY layout");
 
 static inline void rclink_header_fill(rclink_header_t* header, uint8_t type,
                                       uint32_t sequence, uint32_t sender_ms) {
@@ -202,6 +255,8 @@ static inline uint8_t rclink_packet_type(const void* data, size_t length) {
         case RCLINK_PKT_MAINTENANCE:
             return length == sizeof(rclink_maintenance_packet_t)
                 ? header.type : 0;
+        case RCLINK_PKT_SURVEY:
+            return length == sizeof(rclink_survey_packet_t) ? header.type : 0;
         default:
             return 0;
     }

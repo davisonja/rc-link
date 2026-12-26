@@ -4,7 +4,7 @@
 
 // rc-link vehicle end.
 //
-//   link_espnow   radio endpoint: COMMAND in, TELEMETRY out
+//   link_espnow   radio endpoint: COMMAND in, TELEMETRY out, channel changes
 //   rclink_drive  (../core) decides the ESC pulse: arming, failsafe, shaping
 //   esc_pwm       (../esp32) puts the pulse on the pin
 //   ui_tft        status display
@@ -64,7 +64,7 @@ static void controlTask(void*) {
       applied = {};
       haveApplied = false;
     }
-    const bool inputConnected = haveApplied && !updating &&
+    const bool inputConnected = haveApplied && !updating && !linkBusy() &&
         (applied.packet.header.flags & RCLINK_COMMAND_INPUT_CONNECTED);
 
     const uint16_t pulse = rclink_drive_update(
@@ -124,6 +124,7 @@ void loop() {
   if (updating) {
     updateWifiPoll();
   } else if (started) {
+    linkService();
     // An update is only entered from rest: the ESC output must be neutral.
     if (linkTakeUpdateRequest() && updateWifiAvailable()) {
       if (esc_pwm::pulseUs() == PROFILE_DRIVE.esc_neutral_us) {

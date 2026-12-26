@@ -47,6 +47,14 @@ struct LinkView {
   uint32_t maxGapBurst;
   uint32_t controlSkips;
   int8_t rssi;  // handset as heard here, RCLINK_RSSI_UNKNOWN if not measured
+  // Channels.
+  uint8_t channel;        // in use now
+  uint8_t storedChannel;  // the one this board starts on
+  bool sweepActive;
+  bool sweepResultsFresh;  // a sweep ended in the last few seconds
+  uint8_t sweepBeganOn;
+  uint8_t surveyCount;
+  rclink_survey_entry_t survey[RCLINK_SURVEY_MAX_CHANNELS];
 };
 
 bool linkBegin();
@@ -57,6 +65,12 @@ bool linkTakeCommand(LinkCommand* out);
 // True if a COMMAND arrived within the timeout. *nowMs is the clock reading
 // the answer is based on.
 bool linkAlive(uint32_t timeoutMs, uint32_t* nowMs);
+
+// Carries out channel requests from the handset. Call often from loop().
+void linkService();
+// True while a sweep or channel change is in progress: commands received
+// meanwhile must not be acted on.
+bool linkBusy();
 
 // True once after a valid "enter update mode" request arrives.
 bool linkTakeUpdateRequest();

@@ -119,6 +119,37 @@ handset). With a wired DualShock-4-mode pad, the pad's light goes from green
 through amber to orange as the vehicle's reading falls from -55 to -90 dBm,
 and red when telemetry stops.
 
+## Channels
+
+The link uses one 2.4 GHz channel at a time, chosen from the list in
+`RCLINK_ESPNOW_CHANNELS` (default 1, 6 and 11; at most four).
+
+- Both ends store the channel they last agreed on and start there.
+- The vehicle only changes channel when the handset tells it to.
+- A handset that gets no answer for two seconds at power-up tries each
+  channel in the list until the vehicle answers. It does not go looking when
+  the link drops in normal use, so a vehicle that has driven out of range
+  comes back on the same channel.
+
+A **channel sweep** compares the channels by using each one in turn for
+`RCLINK_SWEEP_DWELL_S` seconds (default 10), with both ends counting what
+they send and receive, and then moves the link to the best. Start one by
+holding the pad's Xbox or PS button for a second and a half, or by sending
+`sweep` on the `handset-radio` console, with throttle and brake released. The
+vehicle holds neutral throughout. Both displays show progress and the
+results, and the console prints a `SWEEP_RESULT` line per channel.
+
+Channels are ranked by loss in the worse direction, then by the vehicle's
+longest wait between commands, then by how long packets took to be
+acknowledged. A tie leaves the link where it is. Put the vehicle where you
+mean to drive it before starting: at arm's length every channel looks fine.
+
+If the two ends lose each other on a channel being measured, both go back to
+the channel the sweep started on and carry on from there.
+
+`channel` on the console prints the channel in use; `channel 6` moves both
+ends to channel 6 and stores it.
+
 ## Licence
 
 [MPL-2.0](LICENSE). Third-party code fetched by the build keeps its own

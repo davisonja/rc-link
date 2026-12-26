@@ -6,6 +6,7 @@
 //
 //   spi_link  controls in from handset-input, radio status back
 //   radio     COMMAND / INPUT / HANDSET_STATS out, TELEMETRY in (ESP-NOW)
+//   sweep     which channel the link uses: finding the vehicle, channel sweep
 //   ui_oled   status display
 //
 // Serial console (115200): "pico ota" asks handset-input to reboot into its
@@ -17,6 +18,7 @@
 #include "board_ideaspark.h"
 #include "radio.h"
 #include "spi_link.h"
+#include "sweep.h"
 #include "ui_oled.h"
 
 constexpr uint32_t STATS_PRINT_INTERVAL_MS = 5000;
@@ -35,9 +37,24 @@ static void handleCommand(const char* text) {
   } else if (strcmp(text, "vehicle ota") == 0) {
     radioRequestVehicleUpdate();
     Serial.println("VEHICLE_OTA requested; see the vehicle's display");
+  } else if (strcmp(text, "sweep") == 0) {
+    channelRequestSweep();
+    Serial.println("SWEEP requested");
+  } else if (strcmp(text, "channel") == 0) {
+    ChannelView view;
+    channelView(&view);
+    Serial.printf("CHANNEL %u\n", view.channel);
+  } else if (strncmp(text, "channel ", 8) == 0) {
+    const int channel = atoi(text + 8);
+    if (channelRequestChange(static_cast<uint8_t>(channel))) {
+      Serial.printf("CHANNEL %d requested\n", channel);
+    } else {
+      Serial.println("CHANNEL: not one of the channels in this build");
+    }
   } else {
     Serial.printf("Unknown command: %s\n", text);
-    Serial.println("Commands: pico ota | pico ota cancel | vehicle ota");
+    Serial.println("Commands: pico ota | pico ota cancel | vehicle ota | "
+                   "sweep | channel [n]");
   }
 }
 
