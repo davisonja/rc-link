@@ -98,9 +98,62 @@ void formatRssi(char* output, size_t size, int8_t rssi) {
   }
 }
 
+// Shown in place of the status display during a channel sweep and for a few
+// seconds after it: what this end measured on each channel.
+void drawSweep(const LinkView& view) {
+  tft.setTextPadding(320);
+  tft.setTextFont(4);
+  tft.setTextColor(TFT_WHITE, TFT_PURPLE);
+  tft.drawString(view.sweepActive ? " CHANNEL SWEEP" : " SWEEP RESULTS", 0, 4);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  char line[64];
+  if (view.sweepActive) {
+    snprintf(line, sizeof(line), "On channel %u - neutral", view.channel);
+  } else {
+    snprintf(line, sizeof(line), "Now on channel %u", view.channel);
+  }
+  tft.drawString(line, 8, 44);
+  tft.setTextFont(2);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString("  ch    heard   missing   longest gap    dBm", 8, 84);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+  for (uint8_t i = 0; i < RCLINK_SURVEY_MAX_CHANNELS; ++i) {
+    if (i >= view.surveyCount) {
+      line[0] = '\0';
+    } else if (!view.survey[i].contact) {
+      snprintf(line, sizeof(line), "  %2u    no contact", view.survey[i].channel);
+    } else {
+      char rssi[8];
+      formatRssi(rssi, sizeof(rssi), view.survey[i].rssi);
+      snprintf(line, sizeof(line), "  %2u    %5u    %5u       %5u ms     %s",
+               view.survey[i].channel, view.survey[i].received,
+               view.survey[i].missing, view.survey[i].max_interval_ms, rssi);
+    }
+    tft.drawString(line, 8, 106 + i * 20);
+  }
+  tft.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  tft.drawString("The handset picks the channel from both ends' figures.", 8,
+                 204);
+  tft.setTextPadding(0);
+}
+
 void draw() {
   LinkView view;
   linkView(&view);
+  static bool sweepScreen = false;
+  const bool showSweep = view.sweepActive || view.sweepResultsFresh;
+  if (showSweep != sweepScreen) {
+    // Changing screens: clear, and make the status display repaint in full.
+    sweepScreen = showSweep;
+    tft.fillScreen(TFT_BLACK);
+    if (showSweep) tft.fillRect(0, 0, 320, 36, TFT_PURPLE);
+    lastStatusState = 0xff;
+    memset(lastLines, 0, sizeof(lastLines));
+  }
+  if (showSweep) {
+    drawSweep(view);
+    return;
+  }
   const uint32_t age = view.haveCommand ? view.nowMs - view.lastCommandAt : 0;
   const bool linkAlive = view.haveCommand && age <= PROFILE_LINK_TIMEOUT_MS;
   const bool inputConnected = linkAlive &&

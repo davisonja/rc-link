@@ -38,7 +38,7 @@ if [ -f "$local_env" ]; then
   for name in RCLINK_HANDSET_MAC RCLINK_VEHICLE_MAC RCLINK_ESPNOW_PMK \
       RCLINK_ESPNOW_LMK RCLINK_ESPNOW_CHANNEL RCLINK_MEASURE_RSSI \
       RCLINK_WIFI_SSID RCLINK_WIFI_PASSWORD RCLINK_VEHICLE_OTA \
-      RCLINK_OTA_PASSWORD; do
+      RCLINK_OTA_PASSWORD RCLINK_ESPNOW_CHANNELS RCLINK_SWEEP_DWELL_S; do
     eval "preset_$name=\${$name-}"
   done
   # shellcheck disable=SC1090
@@ -46,7 +46,7 @@ if [ -f "$local_env" ]; then
   for name in RCLINK_HANDSET_MAC RCLINK_VEHICLE_MAC RCLINK_ESPNOW_PMK \
       RCLINK_ESPNOW_LMK RCLINK_ESPNOW_CHANNEL RCLINK_MEASURE_RSSI \
       RCLINK_WIFI_SSID RCLINK_WIFI_PASSWORD RCLINK_VEHICLE_OTA \
-      RCLINK_OTA_PASSWORD; do
+      RCLINK_OTA_PASSWORD RCLINK_ESPNOW_CHANNELS RCLINK_SWEEP_DWELL_S; do
     eval "[ -n \"\$preset_$name\" ] && $name=\$preset_$name || true"
   done
 fi
@@ -109,6 +109,21 @@ write_local_header() {
       exit 1
     fi
   fi
+  # The channels the link may use (at most four), and the one a board with
+  # nothing stored starts on, which must be one of them.
+  channel=${RCLINK_ESPNOW_CHANNEL:-1}
+  channels=${RCLINK_ESPNOW_CHANNELS:-1,6,11}
+  case ",$channels," in
+    *[!0-9,]*|*,,*) echo "RCLINK_ESPNOW_CHANNELS must be a list like 1,6,11." >&2; exit 1 ;;
+  esac
+  case ",$channels," in
+    *",$channel,"*) ;;
+    *) echo "RCLINK_ESPNOW_CHANNEL ($channel) must be one of RCLINK_ESPNOW_CHANNELS ($channels)." >&2; exit 1 ;;
+  esac
+  if [ "$(printf '%s' "$channels" | tr ',' '\n' | wc -l)" -gt 3 ]; then
+    echo "RCLINK_ESPNOW_CHANNELS can list at most four channels." >&2
+    exit 1
+  fi
   header="$root/common/rclink_local.h"
   new="$build_root/rclink_local.h.new"
   mkdir -p "$build_root"
@@ -119,7 +134,9 @@ write_local_header() {
     echo "#define RCLINK_VEHICLE_MAC $(c_bytes "$RCLINK_VEHICLE_MAC")"
     echo "#define RCLINK_ESPNOW_PMK $(c_bytes "$RCLINK_ESPNOW_PMK")"
     echo "#define RCLINK_ESPNOW_LMK $(c_bytes "$RCLINK_ESPNOW_LMK")"
-    echo "#define RCLINK_ESPNOW_CHANNEL ${RCLINK_ESPNOW_CHANNEL:-1}"
+    echo "#define RCLINK_ESPNOW_CHANNEL $channel"
+    echo "#define RCLINK_ESPNOW_CHANNEL_LIST {$channels}"
+    echo "#define RCLINK_SWEEP_DWELL_S ${RCLINK_SWEEP_DWELL_S:-10}"
     echo "#define RCLINK_MEASURE_RSSI ${RCLINK_MEASURE_RSSI:-1}"
     echo "#define RCLINK_VEHICLE_OTA ${RCLINK_VEHICLE_OTA:-0}"
     if [ "${RCLINK_VEHICLE_OTA:-0}" = 1 ]; then

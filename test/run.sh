@@ -24,3 +24,4 @@ run() {
 run test_pad_logic "$root/handset-input/src/pad_logic.c"
 run test_map "$root/common/rclink_map.c"
 run test_drive "$root/core/rclink_drive.c"
+run test_sweep "$root/common/rclink_sweep.c"

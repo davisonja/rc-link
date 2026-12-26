@@ -11,6 +11,7 @@
 #include "board_ideaspark.h"
 #include "radio.h"
 #include "spi_link.h"
+#include "sweep.h"
 
 namespace {
 
@@ -102,15 +103,69 @@ void showStatusPage() {
   char rssi[24];
   formatRssi(vehicle, sizeof(vehicle), 'V', radio.vehicleRssi);
   formatRssi(handset, sizeof(handset), 'H', radio.handsetRssi);
-  snprintf(rssi, sizeof(rssi), "dBm %s %s", vehicle, handset);
+  ChannelView channel;
+  channelView(&channel);
+  snprintf(rssi, sizeof(rssi), "c%u dBm %s %s", channel.channel, vehicle,
+           handset);
 
   const char* heading = !radio.ready ? "RADIO ERROR"
       : !input.fresh ? "INPUT LINK LOST"
+      : channel.phase == ChannelPhase::SEARCHING ? "FINDING VEHICLE"
       : input.connected ? "PAD > VEHICLE" : "WAITING FOR PAD";
   uiMessage(heading, timing, link, rssi);
 }
 
 }  // namespace
+
+// One line per channel, best marked with '*': loss in the worse direction
+// (per cent) and the vehicle's longest wait between commands.
+void showSweepResults(const ChannelView& channel) {
+  char lines[3][24] = {"", "", ""};
+  for (uint8_t i = 0; i < channel.resultCount && i < 3; ++i) {
+    const rclink_sweep_result_t& r = channel.results[i];
+    const char mark = i == channel.best ? '*' : ' ';
+    if (!r.contact) {
+      snprintf(lines[i], sizeof(lines[i]), "%c%-2u no contact", mark,
+               r.channel);
+    } else {
+      const uint16_t loss = rclink_sweep_loss_permille(&r);
+      snprintf(lines[i], sizeof(lines[i]), "%c%-2u %u.%u%% %ums", mark,
+               r.channel, loss / 10, loss % 10,
+               r.have_vehicle ? r.v_max_interval_ms : r.ack_max_ms);
+    }
+  }
+  char heading[24];
+  snprintf(heading, sizeof(heading), "SWEEP > CH %u", channel.channel);
+  uiMessage(heading, lines[0], lines[1], lines[2]);
+}
+
+// Returns true if the channel logic has something to show.
+bool showChannelActivity() {
+  ChannelView channel;
+  channelView(&channel);
+  if (channel.phase == ChannelPhase::SWEEPING) {
+    char progress[24];
+    char remaining[24] = "";
+    snprintf(progress, sizeof(progress), "Channel %u  (%u/%u)",
+             channel.channel, channel.sweepStep, channel.sweepSteps);
+    if (channel.secondsLeft > 0) {
+      snprintf(remaining, sizeof(remaining), "%u s left", channel.secondsLeft);
+    }
+    uiMessage("CHANNEL SWEEP", progress, remaining, "Vehicle in neutral");
+    return true;
+  }
+  if (channel.phase == ChannelPhase::CHANGING) {
+    char line[24];
+    snprintf(line, sizeof(line), "Moving to %u", channel.channel);
+    uiMessage("CHANNEL CHANGE", line);
+    return true;
+  }
+  if (channel.resultsFresh) {
+    showSweepResults(channel);
+    return true;
+  }
+  return false;
+}
 
 void uiBegin() {
   Wire.begin(BOARD_OLED_SDA, BOARD_OLED_SCL);
@@ -166,6 +221,7 @@ void uiUpdate() {
               otaActive ? "TCP port 4242" : "Neutralising...");
     return;
   }
+  if (showChannelActivity()) return;
   const uint8_t page = (now / PAGE_INTERVAL_MS) % 3;
   if (page == 0) {
     showStatusPage();
