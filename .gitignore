@@ -5,6 +5,7 @@
 # build.sh generates from them
 local.env
 common/rclink_local.h
+bench/pic-wifi-programmer/programmer_local.h
 
 # Kept locally, not published
 CLAUDE.md
