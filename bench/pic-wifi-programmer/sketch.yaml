@@ -2,10 +2,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-default_profile: witty
+default_profile: esp12
 profiles:
-  witty:
-    notes: Pinned build for the PIC programmer on a Witty Cloud ESP-12F board.
+  esp12:
+    notes: Pinned build for the PIC programmer on an ESP-12E/F board (LoLin NodeMCU V3, Witty Cloud).
     fqbn: esp8266:esp8266:nodemcuv2:baud=115200
     platforms:
       - platform: esp8266:esp8266 (3.1.2)

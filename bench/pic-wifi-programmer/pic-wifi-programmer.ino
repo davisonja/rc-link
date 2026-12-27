@@ -28,7 +28,7 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 
-#include "board_witty.h"
+#include "board_lolin.h"  // Or board_witty.h.
 #include "pic_icsp.h"
 #include "pic_image.h"
 #include "programmer_local.h"
@@ -38,6 +38,7 @@ namespace {
 constexpr char HOSTNAME[] = "pic-programmer";
 constexpr char HTTP_USER[] = "rclink";
 constexpr uint32_t DEFAULT_BAUD = 115200;
+constexpr uint32_t BUSY_LED_HOLD_MS = 250;  // A read alone is too quick to see.
 constexpr uint32_t SETTINGS_MAGIC = 0x50494331;  // "PIC1"
 
 struct Settings {
@@ -53,6 +54,8 @@ Settings settings = {SETTINGS_MAGIC, DEFAULT_BAUD};
 pic_image_t image;      // About 9 KB: too big for the stack.
 bool uploadAllowed = false;
 bool bridgeRunning = false;
+bool busyLedHolding = false;
+uint32_t busyLedHeldSince = 0;
 
 // --- Pins ---------------------------------------------------------------------
 
@@ -91,14 +94,22 @@ const pic_hal_t hal = {nullptr, halClock, halDataDrive, halDataOut,
 // The clock and data lines are only driven while the PIC is held in
 // programming mode: the rest of the time they are the PIC's own RB6 and RB7.
 void pinsBegin() {
-  digitalWrite(PIN_BUSY_LED, HIGH);
+  busyLedHolding = false;
+  digitalWrite(PIN_BUSY_LED, BUSY_LED_ON);
   digitalWrite(PIN_ICSPCLK, LOW);
   pinMode(PIN_ICSPCLK, OUTPUT);
 }
 void pinsEnd() {
   pinMode(PIN_ICSPCLK, INPUT);
   pinMode(PIN_ICSPDAT, INPUT);
-  digitalWrite(PIN_BUSY_LED, LOW);
+  busyLedHolding = true;
+  busyLedHeldSince = millis();
+}
+void busyLedPoll() {
+  if (busyLedHolding && millis() - busyLedHeldSince >= BUSY_LED_HOLD_MS) {
+    busyLedHolding = false;
+    digitalWrite(PIN_BUSY_LED, !BUSY_LED_ON);
+  }
 }
 
 // --- Serial bridge ------------------------------------------------------------
@@ -309,8 +320,8 @@ void setup() {
   pinMode(PIN_MCLR, INPUT);
   pinMode(PIN_ICSPCLK, INPUT);
   pinMode(PIN_ICSPDAT, INPUT);
+  digitalWrite(PIN_BUSY_LED, !BUSY_LED_ON);
   pinMode(PIN_BUSY_LED, OUTPUT);
-  digitalWrite(PIN_BUSY_LED, LOW);
 
   Serial.begin(115200);
   Serial.printf("\nrc-link PIC programmer on %s, MAC %s\n", BOARD_NAME,
@@ -353,4 +364,5 @@ void loop() {
   server.handleClient();
   MDNS.update();
   bridgePoll();
+  busyLedPoll();
 }

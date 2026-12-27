@@ -25,3 +25,4 @@ constexpr uint8_t PIN_UART_RX = 13;  // from the PIC's TX
 // Lit while the PIC is being read or written. Green of the board's
 // three-colour LED.
 constexpr uint8_t PIN_BUSY_LED = 12;
+constexpr uint8_t BUSY_LED_ON = HIGH;

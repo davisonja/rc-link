@@ -8,9 +8,11 @@ board under test needs no cable to the computer.
 It follows Microchip's *PIC12(L)F1822/PIC16(L)F182X Memory Programming
 Specification*, DS41390D, and uses low-voltage programming only.
 
-**Not yet run against a real PIC.** The protocol code is tested on the host
-against a simulated device written from the specification (`test/run.sh`).
-Treat the first use on hardware as the test.
+Reading, erasing, writing and verifying work on a real PIC16F1827 (revision
+3), tried with a small LED blink program. Not yet tried on hardware: the
+serial bridge with a PIC attached, writing data EEPROM, and the other three
+devices. The protocol code is also tested on the host against a simulated
+device written from the specification (`test/run.sh`).
 
 ## Limits
 
@@ -27,32 +29,44 @@ Treat the first use on hardware as the test.
 
 ## Wiring
 
-For the Witty Cloud ESP-12F board (`board_witty.h`). PIC pin numbers are for
-the 18-pin DIP.
+For the LoLin NodeMCU V3 (`board_lolin.h`), which the sketch is set to. PIC
+pin numbers are for the 18-pin DIP. Unplug USB while wiring.
 
-| ESP8266 | PIC | Notes |
-|---|---|---|
-| GPIO5 | RB6 / ICSPCLK (12) | 330 Ω to 1 kΩ in series |
-| GPIO14 | RB7 / ICSPDAT (13) | 330 Ω to 1 kΩ in series |
-| GPIO16 | RA5 / MCLR (4) | plus 10 kΩ from MCLR to the PIC's supply |
-| GPIO15 (TX) | EUSART RX (RB1, pin 7, unless moved) | optional |
-| GPIO13 (RX) | EUSART TX (RB2, pin 8, unless moved) | optional |
-| GND | VSS (5) | |
-| 3.3 V | VDD (14) | if the PIC is powered from this board |
+| LoLin pin | GPIO | PIC | Notes |
+|---|---|---|---|
+| D1 | 5 | RB6 / ICSPCLK (12) | 330 Ω to 1 kΩ in series |
+| D5 | 14 | RB7 / ICSPDAT (13) | 330 Ω to 1 kΩ in series |
+| D0 | 16 | RA5 / MCLR (4) | plus 10 kΩ from MCLR to the PIC's supply |
+| D8 (TX) | 15 | EUSART RX (RB1, pin 7, unless moved) | optional |
+| D7 (RX) | 13 | EUSART TX (RB2, pin 8, unless moved) | optional |
+| G | | VSS (5) | |
+| 3V | | VDD (14) | if the PIC is powered from this board |
 
 - The clock and data lines are only driven during programming. The rest of
   the time they are inputs, and RB6 and RB7 belong to the PIC's program. The
   series resistors protect both sides if that program drives them.
 - Put a 100 nF capacitor across the PIC's supply pins.
-- The Witty board has no 3.3 V header pin: its VCC pin is the 5 V input
-  (measured 4.95 V on USB). Take 3.3 V from the tab of its AMS1117 regulator,
-  or from the ESP-12F module's VCC pad. Do not power the PIC from the VCC
-  pin: its outputs would then drive 5 V into the ESP8266.
+- Power the PIC from a 3V pin, never from VIN or VU, which are 5 V: its
+  outputs would then drive 5 V into the ESP8266. Use one 3.3 V source only.
+- Never connect a PICkit while D0 is wired to MCLR: it puts about 9 V on that
+  line.
+- D8 must be low when the ESP8266 starts, and the board pulls it down. If the
+  LoLin will not start with the PIC connected, disconnect D8 first.
+- The blue LED on the ESP module lights while the PIC is being read or
+  written.
+
+### Witty Cloud ESP-12F
+
+`board_witty.h` uses the same GPIOs, so the table applies by GPIO number.
+Two differences:
+
+- It has no 3.3 V header pin: its VCC pin is the 5 V input (measured 4.95 V
+  on USB). Take 3.3 V from the tab of its AMS1117 regulator, or from the
+  ESP-12F module's VCC pad.
 - GPIO15 and GPIO13 also drive the board's red and blue LEDs. A serial line
   rests high, so red is lit steadily once the programmer has joined Wi-Fi and
   blinks off as data is sent to the PIC; blue does the same for the PIC's
-  output when a PIC is connected. GPIO12 (green) lights while the PIC is
-  being read or written.
+  output when a PIC is connected. GPIO12 (green) is the busy light.
 
 ## Building and first flash
 
@@ -87,7 +101,8 @@ afterwards.
 
 ## Another board
 
-Copy `board_witty.h`, change the pins, and include the copy from the sketch.
+Include `board_witty.h` instead of `board_lolin.h` in the sketch, or copy one
+of them, change the pins, and include the copy.
 Any pin that can be an output will do for the clock and MCLR; the data pin
 must work as both input and output. The serial pins are fixed by the
 ESP8266: GPIO15 and GPIO13 are the only place its full serial port can move

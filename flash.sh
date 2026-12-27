@@ -37,7 +37,7 @@ case "$target" in
   vehicle)       sketch="$root/vehicle";            profile=cyd;       expected=$RCLINK_VEHICLE_MAC ;;
   esc-pwm-test)  sketch="$root/bench/esc-pwm-test"; profile=cyd;       expected=$RCLINK_VEHICLE_MAC ;;
   handset-radio) sketch="$root/handset-radio";      profile=ideaspark; expected=$RCLINK_HANDSET_MAC ;;
-  pic-wifi-programmer) sketch="$root/bench/pic-wifi-programmer"; profile=witty; expected= ;;
+  pic-wifi-programmer) sketch="$root/bench/pic-wifi-programmer"; profile=esp12; expected= ;;
   *) echo "Unknown target: $target (vehicle, handset-radio, esc-pwm-test, pic-wifi-programmer)" >&2; exit 1 ;;
 esac
 

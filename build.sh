@@ -338,7 +338,7 @@ for target in "$@"; do
     pic-wifi-programmer)
       find_arduino_cli
       write_programmer_header
-      build_esp32 pic-wifi-programmer "$root/bench/pic-wifi-programmer" witty
+      build_esp32 pic-wifi-programmer "$root/bench/pic-wifi-programmer" esp12
       ;;
   esac
 done
