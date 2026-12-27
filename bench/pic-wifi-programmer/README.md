@@ -9,9 +9,9 @@ It follows Microchip's *PIC12(L)F1822/PIC16(L)F182X Memory Programming
 Specification*, DS41390D, and uses low-voltage programming only.
 
 Reading, erasing, writing and verifying work on a real PIC16F1827 (revision
-3), tried with a small LED blink program. Not yet tried on hardware: the
-serial bridge with a PIC attached, writing data EEPROM, and the other three
-devices. The protocol code is also tested on the host against a simulated
+3), and the serial bridge works both ways at 115200 baud, tried with the echo
+program below. Not yet tried on hardware: writing data EEPROM, and the other
+three devices. The protocol code is also tested on the host against a simulated
 device written from the specification (`test/run.sh`).
 
 ## Limits
@@ -24,8 +24,9 @@ device written from the specification (`test/run.sh`).
 - **RA5 is MCLR.** With LVP on, the pin cannot be used as an input.
 - **3.3 V.** The ESP8266's pins are 3.3 V, so the PIC must run from 3.3 V
   too. A bulk erase needs at least 2.7 V.
-- **The serial bridge has no password.** Anything on the network can open
-  TCP port 23. Programming and the other actions need the password.
+- **The serial bridge on TCP port 23 has no password.** Anything on the
+  network can open it. The console page, programming and the other actions
+  need the password.
 
 ## Wiring
 
@@ -91,8 +92,32 @@ for the PIC, and later firmware goes over Wi-Fi:
     tools/pic.sh baud 115200       set the serial bridge speed (kept)
     tools/pic.sh console           the PIC's serial port; Ctrl-C to leave
 
+### Console page
+
+`http://pic-programmer.local/serial` shows the PIC's serial port in a browser
+and sends to it. Log in as `rclink` with `RCLINK_OTA_PASSWORD`. It can show
+text or hex, send text or hex bytes, change the speed and restart the PIC.
+
+- It works at the same time as `tools/pic.sh console`, and in several browser
+  windows at once.
+- The serial port stands still while the PIC is being programmed. The page
+  marks the start and the result, then shows the new program's output.
+- At most 256 bytes can be sent at a time.
+- The page talks to a WebSocket on port 81. That needs a token the page
+  fetches with the password; a new one is made at each start.
+
+To test it, flash the echo program and type something:
+
+    ./build.sh pic-serial-echo
+    tools/pic.sh flash .build/pic-serial-echo/output/pic-serial-echo.hex
+
+It greets with `PIC16F1827 echo ready`, returns every byte, and toggles an
+LED on RA2 (pin 1) for each one.
+
 The programmer is found as `pic-programmer.local`; set `PIC_PROGRAMMER` to
-its address if that does not resolve.
+its address if that does not resolve. In a browser, use the address if the
+name is slow: some systems wait seconds for an IPv6 address the board does not
+have.
 
 `flash` erases the whole device first: program memory, Configuration Words,
 user IDs and data EEPROM. Words the HEX file does not mention are left
