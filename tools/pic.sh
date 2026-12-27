@@ -11,6 +11,7 @@
 #   tools/pic.sh reset             restart the PIC
 #   tools/pic.sh baud 115200       set the serial bridge speed (kept)
 #   tools/pic.sh console           the PIC's serial port; Ctrl-C to leave
+#                                  (also http://pic-programmer.local/serial)
 #   tools/pic.sh status            the programmer's own settings
 #   tools/pic.sh update            send the programmer new firmware
 #
@@ -22,10 +23,13 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 host=${PIC_PROGRAMMER:-pic-programmer.local}
 
 usage() {
-  sed -n '6,18p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '6,19p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 1
 }
 [ $# -ge 1 ] || usage
+
+# The board has no IPv6 address, and a Mac looking up a .local name waits
+# seconds for one unless told not to: hence --ipv4 and -4.
 
 # The password goes to curl through a config on stdin, not the command line.
 request() {  # curl arguments
@@ -36,7 +40,7 @@ request() {  # curl arguments
     exit 1
   fi
   printf 'user = "rclink:%s"\n' "$RCLINK_OTA_PASSWORD" |
-    /usr/bin/curl --config - --fail-with-body --silent --show-error \
+    /usr/bin/curl --ipv4 --config - --fail-with-body --silent --show-error \
       --max-time 120 "$@"
 }
 
@@ -63,10 +67,10 @@ case "$1" in
     request --request POST "http://$host/baud?rate=$2"
     ;;
   console)
-    exec /usr/bin/nc "$host" 23
+    exec /usr/bin/nc -4 "$host" 23
     ;;
   status)
-    /usr/bin/curl --fail --silent --show-error --max-time 10 "http://$host/"
+    /usr/bin/curl --ipv4 --fail --silent --show-error --max-time 10 "http://$host/"
     ;;
   update)
     image="${RCLINK_BUILD_DIR:-"$root/.build"}/pic-wifi-programmer/output/pic-wifi-programmer.ino.bin"

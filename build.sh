@@ -9,6 +9,7 @@
 #   ./build.sh vehicle         one or more of:
 #                                handset-input  handset-radio  vehicle
 #                                esc-pwm-test  pic-wifi-programmer
+#                                pic-serial-echo
 #
 # Output goes to .build/<target>/output. Set RCLINK_BUILD_DIR to move it.
 set -eu
@@ -22,12 +23,12 @@ case "$root$build_root" in
     ;;
 esac
 
-# pic-wifi-programmer is a bench tool for another board and is built only
-# when named.
+# The pic-* targets are bench tools for other chips and are built only when
+# named.
 [ $# -eq 0 ] && set -- handset-input handset-radio vehicle esc-pwm-test
 for target in "$@"; do
   case "$target" in
-    handset-input|handset-radio|vehicle|esc-pwm-test|pic-wifi-programmer) ;;
+    handset-input|handset-radio|vehicle|esc-pwm-test|pic-wifi-programmer|pic-serial-echo) ;;
     *) echo "Unknown target: $target" >&2; exit 1 ;;
   esac
 done
@@ -204,6 +205,25 @@ build_esp32() {  # target, sketch directory, profile, "tft" or ""
   $out/output"
 }
 
+# --- PIC targets (Microchip pic-as, from XC8) -----------------------------------
+
+build_pic() {  # target, source file
+  pic_as=${RCLINK_PIC_AS:-$(newest "/Applications/microchip/xc8/*/pic-as/bin/pic-as")}
+  pic_dfp=${RCLINK_PIC_DFP:-$(newest "/Applications/microchip/mplabx/*/packs/Microchip/PIC12-16F1xxx_DFP/*/xc8")}
+  if [ -z "$pic_as" ] || [ ! -x "$pic_as" ] || [ -z "$pic_dfp" ]; then
+    echo "pic-as or its PIC12-16F1xxx device pack was not found; set RCLINK_PIC_AS and RCLINK_PIC_DFP." >&2
+    exit 1
+  fi
+  out="$build_root/$1"
+  mkdir -p "$out/work" "$out/output"
+  echo "Building $1..."
+  "$pic_as" -mcpu=16F1827 -mdfp="$pic_dfp" -Wl,-presetVec=0h \
+    -Wl,-Map="$out/work/$1.map" -o "$out/work/$1.elf" "$2"
+  cp "$out/work/$1.hex" "$out/output/$1.hex"
+  built="$built
+  $out/output"
+}
+
 # --- handset-input (Pico SDK, CMake) -----------------------------------------
 
 fetch_pinned() {  # name, url, commit, directory
@@ -339,6 +359,9 @@ for target in "$@"; do
       find_arduino_cli
       write_programmer_header
       build_esp32 pic-wifi-programmer "$root/bench/pic-wifi-programmer" esp12
+      ;;
+    pic-serial-echo)
+      build_pic pic-serial-echo "$root/bench/pic-serial-echo/echo.S"
       ;;
   esac
 done
