@@ -70,9 +70,17 @@ shorted, jammed, flickering, knocked out of place and held there.
 
 ## Tried on hardware
 
-With the wheels off the ground and 6 V on the motor: `W`, `1`, `3` and `5`,
+With 6 V on the motor and the wheels off the ground: `W`, `1`, `3` and `5`,
 being pushed out of each position, and being held out of straight until it gave
-up. `X` and the speed keys were only tried on an earlier version.
-Not yet tried: with the weight of the truck on its wheels.
+up. On carpet, with the truck on its wheels: `X` finished with no fault, in
+22 s against 15 s in the air. The speed keys were only tried on an earlier
+version.
+
+Known limits:
+
+- On carpet the tyres push the steering back from full left when the motor lets
+  go, so it keeps having to push out again. It needs a light push kept on at
+  full lock.
+- `X` moves on after five corrections without saying so.
 
 The power, time and distance settings suit this one steering unit.
