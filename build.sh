@@ -9,7 +9,10 @@
 #   ./build.sh vehicle         one or more of:
 #                                handset-input  handset-radio  vehicle
 #                                esc-pwm-test  pic-wifi-programmer
-#                                pic-serial-echo
+#                                pic-serial-echo  pic-steering-test
+#                                pic-steering-pins (the same, with "hold")
+#                                pic-steering-position
+#                                pic-steering
 #
 # Output goes to .build/<target>/output. Set RCLINK_BUILD_DIR to move it.
 set -eu
@@ -28,7 +31,7 @@ esac
 [ $# -eq 0 ] && set -- handset-input handset-radio vehicle esc-pwm-test
 for target in "$@"; do
   case "$target" in
-    handset-input|handset-radio|vehicle|esc-pwm-test|pic-wifi-programmer|pic-serial-echo) ;;
+    handset-input|handset-radio|vehicle|esc-pwm-test|pic-wifi-programmer|pic-serial-echo|pic-steering-test|pic-steering-pins|pic-steering-position|pic-steering) ;;
     *) echo "Unknown target: $target" >&2; exit 1 ;;
   esac
 done
@@ -207,7 +210,7 @@ build_esp32() {  # target, sketch directory, profile, "tft" or ""
 
 # --- PIC targets (Microchip pic-as, from XC8) -----------------------------------
 
-build_pic() {  # target, source file
+build_pic() {  # target, source file, optional compiler flag
   pic_as=${RCLINK_PIC_AS:-$(newest "/Applications/microchip/xc8/*/pic-as/bin/pic-as")}
   pic_dfp=${RCLINK_PIC_DFP:-$(newest "/Applications/microchip/mplabx/*/packs/Microchip/PIC12-16F1xxx_DFP/*/xc8")}
   if [ -z "$pic_as" ] || [ ! -x "$pic_as" ] || [ -z "$pic_dfp" ]; then
@@ -217,9 +220,29 @@ build_pic() {  # target, source file
   out="$build_root/$1"
   mkdir -p "$out/work" "$out/output"
   echo "Building $1..."
-  "$pic_as" -mcpu=16F1827 -mdfp="$pic_dfp" -Wl,-presetVec=0h \
+  "$pic_as" -mcpu=16F1827 -mdfp="$pic_dfp" ${3:+"$3"} -Wl,-presetVec=0h \
     -Wl,-Map="$out/work/$1.map" -o "$out/work/$1.elf" "$2"
   cp "$out/work/$1.hex" "$out/output/$1.hex"
+  built="$built
+  $out/output"
+}
+
+build_pic_c() {  # target, source files
+  xc8=${RCLINK_XC8:-$(newest "/Applications/microchip/xc8/*/bin/xc8-cc")}
+  pic_dfp=${RCLINK_PIC_DFP:-$(newest "/Applications/microchip/mplabx/*/packs/Microchip/PIC12-16F1xxx_DFP/*/xc8")}
+  if [ -z "$xc8" ] || [ ! -x "$xc8" ] || [ -z "$pic_dfp" ]; then
+    echo "XC8 or its PIC12-16F1xxx device pack was not found; set RCLINK_XC8 and RCLINK_PIC_DFP." >&2
+    exit 1
+  fi
+  target=$1
+  shift
+  out="$build_root/$target"
+  mkdir -p "$out/work" "$out/output"
+  echo "Building $target..."
+  # It leaves files in the current directory.
+  (cd "$out/work" && "$xc8" -mcpu=16F1827 -mdfp="$pic_dfp" -std=c99 -O2 \
+    -o "$target.elf" "$@")
+  cp "$out/work/$target.hex" "$out/output/$target.hex"
   built="$built
   $out/output"
 }
@@ -362,6 +385,19 @@ for target in "$@"; do
       ;;
     pic-serial-echo)
       build_pic pic-serial-echo "$root/bench/pic-serial-echo/echo.S"
+      ;;
+    pic-steering-test)
+      build_pic pic-steering-test "$root/bench/pic-steering-test/driver.S"
+      ;;
+    pic-steering-pins)
+      build_pic pic-steering-pins "$root/bench/pic-steering-test/driver.S" -DALLOW_HOLD=1
+      ;;
+    pic-steering-position)
+      build_pic pic-steering-position "$root/bench/pic-steering-test/position.S"
+      ;;
+    pic-steering)
+      build_pic_c pic-steering \
+        "$root/bench/pic-steering-test/steer_main.c" "$root/bench/pic-steering-test/steer.c"
       ;;
   esac
 done
