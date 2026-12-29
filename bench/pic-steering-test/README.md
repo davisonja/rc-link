@@ -79,8 +79,8 @@ version.
 Known limits:
 
 - On carpet the tyres push the steering back from full left when the motor lets
-  go, so it keeps having to push out again. It needs a light push kept on at
-  full lock.
+  go, so it keeps having to push out again. It should push back sooner and
+  harder, as the original electronics seem to.
 - `X` moves on after five corrections without saying so.
 
 The power, time and distance settings suit this one steering unit.
